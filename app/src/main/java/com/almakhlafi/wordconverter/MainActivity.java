@@ -826,17 +826,8 @@ public class MainActivity extends AppCompatActivity {
     }
 
     String normalizeDates(String s){
-        if(s==null||s.isEmpty())return "";
-        java.util.regex.Matcher m=java.util.regex.Pattern.compile("([0-9٠-٩]{1,4})\\s*[-./]\\s*([0-9٠-٩]{1,2})\\s*[-./]\\s*([0-9٠-٩]{1,4})").matcher(s);
-        StringBuffer out=new StringBuffer();
-        while(m.find()){
-            String a=digitsToAscii(m.group(1)),b=digitsToAscii(m.group(2)),d=digitsToAscii(m.group(3)),rep=m.group();
-            if(a.length()==4&&d.length()<=2)rep=d+"/"+b+"/"+a;
-            else if(d.length()==4)rep=a+"/"+b+"/"+d;
-            m.appendReplacement(out,java.util.regex.Matcher.quoteReplacement(rep));
-        }
-        m.appendTail(out);
-        return out.toString();
+        // OCR must preserve the source date order and digits; never rewrite legal dates.
+        return s==null?"":s;
     }
 
     String digitsToAscii(String s){
