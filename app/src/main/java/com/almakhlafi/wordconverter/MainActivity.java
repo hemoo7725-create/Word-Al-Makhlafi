@@ -689,7 +689,7 @@ public class MainActivity extends AppCompatActivity {
         asset("tessdata/eng.traineddata",new File(td,"eng.traineddata"));
         TessBaseAPI t=new TessBaseAPI();
         if(!t.init(getFilesDir().getAbsolutePath(),"ara+eng"))throw new Exception("فشل تشغيل OCR العربي والإنجليزي");
-        t.setPageSegMode(TessBaseAPI.PageSegMode.PSM_SINGLE_COLUMN);
+        t.setPageSegMode(TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK);
         t.setVariable("preserve_interword_spaces","1");
         Bitmap prepared=prepareForOcr(b);
         t.setImage(prepared);
@@ -787,14 +787,14 @@ public class MainActivity extends AppCompatActivity {
         int w=src.getWidth(),h=src.getHeight();
         Bitmap out=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
         int[] row=new int[w];
-        // Process one row at a time to keep peak memory bounded on mobile devices.
+        // Keep grayscale detail: hard thresholding can erase Arabic dots and fine strokes.
+        // Convert one row at a time to avoid allocating a second full-page pixel array.
         for(int yPos=0;yPos<h;yPos++){
             src.getPixels(row,0,w,0,yPos,w,1);
             for(int x=0;x<w;x++){
                 int c=row[x];
                 int gray=(int)(0.299*Color.red(c)+0.587*Color.green(c)+0.114*Color.blue(c));
-                int v=gray<150?0:(gray>242?255:(gray-150)*255/92);
-                row[x]=Color.rgb(v,v,v);
+                row[x]=Color.rgb(gray,gray,gray);
             }
             out.setPixels(row,0,w,0,yPos,w,1);
         }
