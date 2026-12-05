@@ -643,12 +643,12 @@ public class MainActivity extends AppCompatActivity {
             runOnUiThread(()->status.setText("استخراج الصفحة "+page+" من "+to));
             PdfRenderer.Page p=r.openPage(i);
             double pageW=p.getWidth(), pageH=p.getHeight();
-            float scale=Math.min(2.8f,Math.max(1.45f,2200f/Math.max(p.getWidth(),p.getHeight())));
+            float scale=Math.min(3.65f,Math.max(2.8f,262.8f/72f)); // ~263 DPI, bounded for mobile memory
             int w=Math.max(1200,(int)(p.getWidth()*scale));
             int h=Math.max(1200,(int)(p.getHeight()*scale));
             Bitmap b=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
             b.eraseColor(Color.WHITE);
-            p.render(b,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+            p.render(b,null,null,PdfRenderer.Page.RENDER_MODE_FOR_PRINT);
             p.close();
             String pageText=ocrBitmapLayout(b,pageW,pageH);
             b.recycle();
@@ -689,7 +689,7 @@ public class MainActivity extends AppCompatActivity {
         asset("tessdata/eng.traineddata",new File(td,"eng.traineddata"));
         TessBaseAPI t=new TessBaseAPI();
         if(!t.init(getFilesDir().getAbsolutePath(),"ara+eng"))throw new Exception("فشل تشغيل OCR العربي والإنجليزي");
-        t.setPageSegMode(TessBaseAPI.PageSegMode.PSM_AUTO);
+        t.setPageSegMode(TessBaseAPI.PageSegMode.PSM_SINGLE_COLUMN);
         t.setVariable("preserve_interword_spaces","1");
         Bitmap prepared=prepareForOcr(b);
         t.setImage(prepared);
@@ -706,7 +706,7 @@ public class MainActivity extends AppCompatActivity {
         asset("tessdata/eng.traineddata",new File(td,"eng.traineddata"));
         TessBaseAPI t=new TessBaseAPI();
         if(!t.init(getFilesDir().getAbsolutePath(),"ara+eng"))throw new Exception("فشل تشغيل OCR العربي والإنجليزي");
-        t.setPageSegMode(TessBaseAPI.PageSegMode.PSM_AUTO);
+        t.setPageSegMode(TessBaseAPI.PageSegMode.PSM_SINGLE_COLUMN);
         t.setVariable("preserve_interword_spaces","1");
         t.setVariable("user_defined_dpi","300");
         Bitmap prepared=prepareForOcr(b);
@@ -784,13 +784,21 @@ public class MainActivity extends AppCompatActivity {
 
     Bitmap prepareForOcr(Bitmap src){
         if(src==null)return null;
-        Bitmap out=Bitmap.createBitmap(src.getWidth(),src.getHeight(),Bitmap.Config.ARGB_8888);
-        Canvas canvas=new Canvas(out);
-        Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
-        ColorMatrix m=new ColorMatrix();m.setSaturation(0f);
-        paint.setColorFilter(new ColorMatrixColorFilter(m));
-        canvas.drawColor(Color.WHITE);
-        canvas.drawBitmap(src,0,0,paint);
+        int w=src.getWidth(),h=src.getHeight();
+        Bitmap out=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
+        int[] pixels=new int[w*h];
+        src.getPixels(pixels,0,w,0,0,w,h);
+        // Grayscale + conservative contrast stretch: retain thin Arabic dots/diacritics.
+        for(int i=0;i<pixels.length;i++){
+            int c=pixels[i];
+            int y=(int)(0.299*Color.red(c)+0.587*Color.green(c)+0.114*Color.blue(c));
+            int v;
+            if(y<150)v=0;
+            else if(y>242)v=255;
+            else v=(y-150)*255/92;
+            pixels[i]=Color.rgb(v,v,v);
+        }
+        out.setPixels(pixels,0,w,0,0,w,h);
         return out;
     }
 
@@ -1136,13 +1144,9 @@ public class MainActivity extends AppCompatActivity {
     }
 
     String fixArabicSpacing(String s){
-        if(s==null||s.isEmpty())return "";
-        String ar="[\\u0621-\\u064A]";
-        s=s.replaceAll("(?<!"+ar+")(من|في|إلى|الى|على|عن|مع|التي|الذي|الذين)(?=ال"+ar+"+)","$1 ");
-        s=s.replaceAll("("+ar+"{2,})(التي|الذي|الذين)(?="+ar+")","$1 $2 ");
-        s=s.replaceAll("("+ar+"{2,})(إلى|الى)(?="+ar+")","$1 $2 ");
-        s=s.replaceAll("\\s{2,}"," ");
-        return s.trim();
+        // Never insert spaces inside OCR words: this can corrupt names and legal terminology.
+        if(s==null)return "";
+        return s.replaceAll("[ \\t]{2,}"," ").trim();
     }
 
     boolean isPdfHeading(ArrayList<LayoutLine> para){
