@@ -705,7 +705,7 @@ public class MainActivity extends AppCompatActivity {
         asset("tessdata/ara.traineddata",new File(td,"ara.traineddata"));
         asset("tessdata/eng.traineddata",new File(td,"eng.traineddata"));
         TessBaseAPI t=new TessBaseAPI();
-        if(!t.init(getFilesDir().getAbsolutePath(),"ara+eng"))throw new Exception("فشل تشغيل OCR العربي والإنجليزي");
+        if(!t.init(getFilesDir().getAbsolutePath(),"ara"))throw new Exception("فشل تشغيل OCR العربي");
         t.setPageSegMode(TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK);
         t.setVariable("preserve_interword_spaces","1");
         t.setVariable("user_defined_dpi","300");
@@ -1126,10 +1126,8 @@ public class MainActivity extends AppCompatActivity {
                 .append("<w:spacing w:before='0' w:after='0' w:line='")
                 .append(Math.max(220,(int)(maxH*sy*20*0.76)))
                 .append("' w:lineRule='auto'/><w:widowControl w:val='0'/></w:pPr>");
-            body.append("<w:r><w:rPr><w:rtl/><w:bidi/><w:rFonts w:ascii='DecoType Naskh' w:hAnsi='DecoType Naskh' w:eastAsia='DecoType Naskh' w:cs='DecoType Naskh'/>")
-                .append("<w:sz w:val='").append(font*2).append("'/><w:szCs w:val='").append(font*2).append("'/>");
-            if(heading)body.append("<w:b/><w:bCs/>");
-            body.append("</w:rPr><w:t xml:space='preserve'>").append(xml(tx)).append("</w:t></w:r></w:p>");
+            appendDirectionalRuns(body,tx,font,heading);
+            body.append("</w:p>");
         }
 
         int w=(int)(pageW*20),h=(int)(pageH*20);
@@ -1140,6 +1138,39 @@ public class MainActivity extends AppCompatActivity {
             .append("' w:bottom='").append((int)(bottomMargin*20))
             .append("' w:left='").append((int)(leftMargin*20))
             .append("'/></w:sectPr></w:pPr></w:p>");
+    }
+
+    void appendDirectionalRuns(StringBuilder body,String value,int font,boolean bold){
+        if(value==null||value.isEmpty())return;
+        int start=0;
+        boolean rtl=true;
+        boolean initialized=false;
+        for(int i=0;i<=value.length();i++){
+            boolean nextRtl=rtl;
+            if(i<value.length()){
+                char c=value.charAt(i);
+                if((c>='\\u0600'&&c<='\\u06FF')||(c>='\\u0750'&&c<='\\u077F')||(c>='\\u08A0'&&c<='\\u08FF'))nextRtl=true;
+                else if((c>='A'&&c<='Z')||(c>='a'&&c<='z')||(c>='0'&&c<='9')||(c>='\\u0660'&&c<='\\u0669')||(c>='\\u06F0'&&c<='\\u06F9'))nextRtl=false;
+            }
+            if(!initialized){rtl=nextRtl;initialized=true;}
+            else if(i==value.length()||nextRtl!=rtl){
+                String part=value.substring(start,i);
+                if(!part.isEmpty()){
+                    body.append("<w:r><w:rPr><w:rFonts w:ascii='")
+                        .append(rtl?"DecoType Naskh":"Arial")
+                        .append("' w:hAnsi='").append(rtl?"DecoType Naskh":"Arial")
+                        .append("' w:eastAsia='DecoType Naskh' w:cs='DecoType Naskh'/>");
+                    if(rtl)body.append("<w:rtl/><w:cs/>");
+                    else body.append("<w:lang w:val='en-US'/>");
+                    body.append("<w:sz w:val='").append(font*2).append("'/>")
+                        .append("<w:szCs w:val='").append(font*2).append("'/>");
+                    if(bold)body.append("<w:b/><w:bCs/>");
+                    body.append("</w:rPr><w:t xml:space='preserve'>")
+                        .append(xml(part)).append("</w:t></w:r>");
+                }
+                start=i;rtl=nextRtl;
+            }
+        }
     }
 
     String fixArabicSpacing(String s){
