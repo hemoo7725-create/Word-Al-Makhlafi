@@ -578,10 +578,14 @@ public class MainActivity extends AppCompatActivity {
         content.addView(scroll,new LinearLayout.LayoutParams(-1,dp(390)));
         final HashMap<Integer,CheckBox> checks=new HashMap<>();
         final int[] pageCount={0};
-        final boolean[] building={true};
+        final boolean[] syncing={false};
+        File tmp=null;
+        ParcelFileDescriptor pfd=null;
+        PdfRenderer renderer=null;
         try{
-            File tmp=copyTemp(sourceUri,"pdf");
-            PdfRenderer renderer=new PdfRenderer(ParcelFileDescriptor.open(tmp,ParcelFileDescriptor.MODE_READ_ONLY));
+            tmp=copyTemp(sourceUri,"pdf");
+            pfd=ParcelFileDescriptor.open(tmp,ParcelFileDescriptor.MODE_READ_ONLY);
+            renderer=new PdfRenderer(pfd);
             pageCount[0]=renderer.getPageCount();
             LinearLayout row=null;
             for(int i=0;i<pageCount[0];i++){
@@ -594,7 +598,9 @@ public class MainActivity extends AppCompatActivity {
                 PdfRenderer.Page page=renderer.openPage(i);
                 int tw=150,th=Math.max(180,(int)(tw*(page.getHeight()/(float)Math.max(1,page.getWidth()))));
                 Bitmap thumb=Bitmap.createBitmap(tw,th,Bitmap.Config.ARGB_8888);
-                thumb.eraseColor(Color.WHITE);page.render(thumb,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);page.close();
+                thumb.eraseColor(Color.WHITE);
+                try{page.render(thumb,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);}
+                finally{page.close();}
                 preview.setImageBitmap(thumb);
                 tile.addView(preview,new LinearLayout.LayoutParams(dp(92),dp(126)));
                 CheckBox check=new CheckBox(this);check.setText("صفحة "+pageNo);check.setTextSize(12);
@@ -608,19 +614,30 @@ public class MainActivity extends AppCompatActivity {
                 LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(0,dp(170),1);
                 tp.setMargins(dp(2),0,dp(2),0);row.addView(tile,tp);
             }
-            renderer.close();tmp.delete();
-        }catch(Exception e){toast("تعذرت معاينة صفحات PDF: "+e.getMessage());}
+        }catch(Exception e){
+            toast("تعذرت معاينة صفحات PDF: "+e.getMessage());
+        }finally{
+            if(renderer!=null)try{renderer.close();}catch(Exception ignored){}
+            if(pfd!=null)try{pfd.close();}catch(Exception ignored){}
+            if(tmp!=null)try{tmp.delete();}catch(Exception ignored){}
+        }
         countLabel.setText("عدد صفحات الملف: "+pageCount[0]);
         all.setOnCheckedChangeListener((button,checked)->{
+            if(syncing[0])return;
+            syncing[0]=true;
             for(CheckBox c:checks.values())c.setChecked(checked);
-            countLabel.setText(checked?"سيتم تحويل جميع الصفحات":"حدد الصفحات المطلوبة");
+            syncing[0]=false;
+            int n=checked?checks.size():0;
+            countLabel.setText(checked?"سيتم تحويل جميع الصفحات":"الصفحات المحددة: 0 من "+pageCount[0]);
         });
         for(CheckBox c:checks.values())c.setOnCheckedChangeListener((button,checked)->{
-            if(!checked&&all.isChecked())all.setOnCheckedChangeListener(null);
-            boolean every=true;for(CheckBox x:checks.values())if(!x.isChecked()){every=false;break;}
-            all.setOnCheckedChangeListener(null);all.setChecked(every);
-            all.setOnCheckedChangeListener((b,yes)->{for(CheckBox x:checks.values())x.setChecked(yes);});
-            int n=0;for(CheckBox x:checks.values())if(x.isChecked())n++;
+            if(syncing[0])return;
+            int n=0;
+            for(CheckBox x:checks.values())if(x.isChecked())n++;
+            boolean every=!checks.isEmpty()&&n==checks.size();
+            syncing[0]=true;
+            all.setChecked(every);
+            syncing[0]=false;
             countLabel.setText("الصفحات المحددة: "+n+" من "+pageCount[0]);
         });
         AlertDialog dialog=new AlertDialog.Builder(this).setView(content)
