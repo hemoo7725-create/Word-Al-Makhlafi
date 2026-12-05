@@ -27,6 +27,9 @@ import java.util.*;
 import java.util.zip.*;
 import javax.xml.parsers.*;
 import org.w3c.dom.*;
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader;
+import com.tom_roush.pdfbox.pdmodel.PDDocument;
+import com.tom_roush.pdfbox.text.PDFTextStripper;
 
 public class MainActivity extends AppCompatActivity {
     static final int PICK=100, CREATE=200, CAMERA=300, TREE=400;
@@ -592,6 +595,37 @@ public class MainActivity extends AppCompatActivity {
         return "الملف بصيغة غير مدعومة.";
     }
 
+    String extractPdfTextLayer(File pdf,int from,int to){
+        PDDocument document=null;
+        try{
+            PDFBoxResourceLoader.init(getApplicationContext());
+            document=PDDocument.load(pdf);
+            PDFTextStripper stripper=new PDFTextStripper();
+            stripper.setSortByPosition(true);
+            stripper.setStartPage(from);
+            stripper.setEndPage(to);
+            String raw=stripper.getText(document);
+            if(raw==null||raw.trim().isEmpty())return "";
+            String[] pages=raw.split("\\f",-1);
+            int meaningfulPages=0;
+            int selectedPages=Math.max(1,to-from+1);
+            for(String page:pages){
+                int useful=0;
+                for(int j=0;j<page.length();j++){
+                    char c=page.charAt(j);
+                    if(Character.isLetterOrDigit(c)||(c>='\\u0600'&&c<='\\u06FF'))useful++;
+                }
+                if(useful>=20)meaningfulPages++;
+            }
+            if(meaningfulPages<Math.max(1,(int)Math.ceil(selectedPages*0.65)))return "";
+            String text=raw.replace('\\r','\\n').replace('\\u0000',' ');
+            text=text.replaceAll("(?m)[ \\t]+$","");
+            text=text.replaceAll("\\n{3,}","\\n\\n");
+            return text.trim();
+        }catch(Exception ignored){return "";}
+        finally{if(document!=null)try{document.close();}catch(Exception ignored){}}
+    }
+
     String ocrPdf(Uri u)throws Exception{
         File f=copyTemp(u,"pdf");
         PdfRenderer r=new PdfRenderer(ParcelFileDescriptor.open(f,ParcelFileDescriptor.MODE_READ_ONLY));
@@ -599,6 +633,10 @@ public class MainActivity extends AppCompatActivity {
         int from=Math.max(1,Math.min(selectedPdfStartPage,count));
         int to=selectedPdfEndPage<1?count:Math.min(selectedPdfEndPage,count);
         if(from>to){r.close();f.delete();throw new Exception("نطاق الصفحات خارج عدد صفحات ملف PDF.");}
+        String embeddedText=extractPdfTextLayer(f,from,to);
+        if(embeddedText!=null&&!embeddedText.trim().isEmpty()){
+            r.close();f.delete();return embeddedText;
+        }
         StringBuilder result=new StringBuilder();
         for(int i=from-1;i<to;i++){
             final int page=i+1;
@@ -648,11 +686,11 @@ public class MainActivity extends AppCompatActivity {
         if(b==null)throw new Exception("تعذر قراءة الصورة");
         File td=new File(getFilesDir(),"tessdata");if(!td.exists())td.mkdirs();
         asset("tessdata/ara.traineddata",new File(td,"ara.traineddata"));
+        asset("tessdata/eng.traineddata",new File(td,"eng.traineddata"));
         TessBaseAPI t=new TessBaseAPI();
-        if(!t.init(getFilesDir().getAbsolutePath(),"ara"))throw new Exception("فشل تشغيل OCR العربي");
+        if(!t.init(getFilesDir().getAbsolutePath(),"ara+eng"))throw new Exception("فشل تشغيل OCR العربي والإنجليزي");
         t.setPageSegMode(TessBaseAPI.PageSegMode.PSM_AUTO);
         t.setVariable("preserve_interword_spaces","1");
-        t.setVariable(TessBaseAPI.VAR_CHAR_BLACKLIST,"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz|¦~\\u0060^\\\\");
         Bitmap prepared=prepareForOcr(b);
         t.setImage(prepared);
         String x=t.getUTF8Text();
@@ -665,12 +703,12 @@ public class MainActivity extends AppCompatActivity {
         if(b==null)throw new Exception("تعذر قراءة الصفحة");
         File td=new File(getFilesDir(),"tessdata");if(!td.exists())td.mkdirs();
         asset("tessdata/ara.traineddata",new File(td,"ara.traineddata"));
+        asset("tessdata/eng.traineddata",new File(td,"eng.traineddata"));
         TessBaseAPI t=new TessBaseAPI();
-        if(!t.init(getFilesDir().getAbsolutePath(),"ara"))throw new Exception("فشل تشغيل OCR العربي");
+        if(!t.init(getFilesDir().getAbsolutePath(),"ara+eng"))throw new Exception("فشل تشغيل OCR العربي والإنجليزي");
         t.setPageSegMode(TessBaseAPI.PageSegMode.PSM_AUTO);
         t.setVariable("preserve_interword_spaces","1");
         t.setVariable("user_defined_dpi","300");
-        t.setVariable(TessBaseAPI.VAR_CHAR_BLACKLIST,"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz|¦~\\u0060^");
         Bitmap prepared=prepareForOcr(b);
         t.setImage(prepared);
         t.getUTF8Text();
@@ -763,10 +801,11 @@ public class MainActivity extends AppCompatActivity {
             char c=x.charAt(i);
             boolean arabic=(c>='\u0600'&&c<='\u06FF')||(c>='\u0750'&&c<='\u077F')||(c>='\u08A0'&&c<='\u08FF');
             boolean digit=(c>='0'&&c<='9')||(c>='\u0660'&&c<='\u0669')||(c>='\u06F0'&&c<='\u06F9');
-            boolean punct=" ،؛:،.؟!?-_/()[]{}%+*=\"'".indexOf(c)>=0;
-            if(Character.isWhitespace(c)||arabic||digit||punct)out.append(c); else out.append(' ');
+            boolean latin=(c>='A'&&c<='Z')||(c>='a'&&c<='z');
+            boolean punct=" ،؛:،.؟!?-_/()[]{}%+*=\"'@#$&".indexOf(c)>=0;
+            if(Character.isWhitespace(c)||arabic||digit||latin||punct)out.append(c); else out.append(' ');
         }
-        String q=out.toString().replaceAll("[A-Za-z]+"," ");
+        String q=out.toString();
         q=q.replaceAll("[|¦~\\u0060^\\\\]+"," ");
         q=q.replaceAll("([،؛:؟.!-])\\1{2,}","$1");
         q=q.replaceAll("(?m)^\\s*[|¦~\\u0060^]+\\s*$","");
@@ -782,9 +821,6 @@ public class MainActivity extends AppCompatActivity {
         s=s.replaceAll(" +([،؛:؟,.!])","$1");
         s=s.replaceAll("([،؛:؟,.!])\\1+","$1");
         s=normalizeDates(s);
-        String[] bad={"هاذا","هاذه","هاؤلاء","اللذي","الذيي","التيي","لاكن","ولكنن","مسوول","مسئول","شيى","شئ","جزءا"};
-        String[] good={"هذا","هذه","هؤلاء","الذي","الذي","التي","لكن","ولكن","مسؤول","مسؤول","شيء","شيء","جزءاً"};
-        for(int i=0;i<bad.length;i++)s=s.replaceAll("(?<![\\u0600-\\u06FF])"+bad[i]+"(?![\\u0600-\\u06FF])",good[i]);
         if(prefs.getBoolean("clean",true)){s=s.replaceAll("[|¦~\\`^]+"," ");s=s.replaceAll("[ ]{2,}"," ");}
         return s.trim();
     }
