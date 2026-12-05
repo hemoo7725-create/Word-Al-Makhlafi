@@ -786,19 +786,18 @@ public class MainActivity extends AppCompatActivity {
         if(src==null)return null;
         int w=src.getWidth(),h=src.getHeight();
         Bitmap out=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
-        int[] pixels=new int[w*h];
-        src.getPixels(pixels,0,w,0,0,w,h);
-        // Grayscale + conservative contrast stretch: retain thin Arabic dots/diacritics.
-        for(int i=0;i<pixels.length;i++){
-            int c=pixels[i];
-            int y=(int)(0.299*Color.red(c)+0.587*Color.green(c)+0.114*Color.blue(c));
-            int v;
-            if(y<150)v=0;
-            else if(y>242)v=255;
-            else v=(y-150)*255/92;
-            pixels[i]=Color.rgb(v,v,v);
+        int[] row=new int[w];
+        // Process one row at a time to keep peak memory bounded on mobile devices.
+        for(int yPos=0;yPos<h;yPos++){
+            src.getPixels(row,0,w,0,yPos,w,1);
+            for(int x=0;x<w;x++){
+                int c=row[x];
+                int gray=(int)(0.299*Color.red(c)+0.587*Color.green(c)+0.114*Color.blue(c));
+                int v=gray<150?0:(gray>242?255:(gray-150)*255/92);
+                row[x]=Color.rgb(v,v,v);
+            }
+            out.setPixels(row,0,w,0,yPos,w,1);
         }
-        out.setPixels(pixels,0,w,0,0,w,h);
         return out;
     }
 
