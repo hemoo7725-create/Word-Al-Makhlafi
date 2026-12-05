@@ -706,7 +706,7 @@ public class MainActivity extends AppCompatActivity {
         asset("tessdata/eng.traineddata",new File(td,"eng.traineddata"));
         TessBaseAPI t=new TessBaseAPI();
         if(!t.init(getFilesDir().getAbsolutePath(),"ara+eng"))throw new Exception("فشل تشغيل OCR العربي والإنجليزي");
-        t.setPageSegMode(TessBaseAPI.PageSegMode.PSM_SINGLE_COLUMN);
+        t.setPageSegMode(TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK);
         t.setVariable("preserve_interword_spaces","1");
         t.setVariable("user_defined_dpi","300");
         Bitmap prepared=prepareForOcr(b);
