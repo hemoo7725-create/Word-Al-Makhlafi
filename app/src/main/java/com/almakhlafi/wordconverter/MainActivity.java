@@ -1149,8 +1149,8 @@ public class MainActivity extends AppCompatActivity {
             boolean nextRtl=rtl;
             if(i<value.length()){
                 char c=value.charAt(i);
-                if((c>='\\u0600'&&c<='\\u06FF')||(c>='\\u0750'&&c<='\\u077F')||(c>='\\u08A0'&&c<='\\u08FF'))nextRtl=true;
-                else if((c>='A'&&c<='Z')||(c>='a'&&c<='z')||(c>='0'&&c<='9')||(c>='\\u0660'&&c<='\\u0669')||(c>='\\u06F0'&&c<='\\u06F9'))nextRtl=false;
+                if((c>='\u0600'&&c<='\u06FF')||(c>='\u0750'&&c<='\u077F')||(c>='\u08A0'&&c<='\u08FF'))nextRtl=true;
+                else if((c>='A'&&c<='Z')||(c>='a'&&c<='z')||(c>='0'&&c<='9')||(c>='\u0660'&&c<='\u0669')||(c>='\u06F0'&&c<='\u06F9'))nextRtl=false;
             }
             if(!initialized){rtl=nextRtl;initialized=true;}
             else if(i==value.length()||nextRtl!=rtl){
