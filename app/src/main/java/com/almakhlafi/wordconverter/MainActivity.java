@@ -43,6 +43,7 @@ public class MainActivity extends AppCompatActivity {
     int selectedPdfStartPage=1;
     int selectedPdfEndPage=-1;
     boolean pageSelectionReady=false;
+    HashSet<Integer> selectedPdfPages=new HashSet<>();
 
     @Override public void onCreate(Bundle b){
         prefs=getSharedPreferences("settings",MODE_PRIVATE);
@@ -551,30 +552,88 @@ public class MainActivity extends AppCompatActivity {
     }
 
     void showPdfPageSelection(){
-        LinearLayout box=new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(20),dp(8),dp(20),dp(4));
-        TextView h=sectionTitle("اختيار صفحات PDF"); box.addView(h);
-        TextView info=new TextView(this);
-        info.setText("اكتب رقم صفحة واحدة مثل 7، أو نطاقًا مثل 5-12، أو اختر كل الصفحات.");
-        info.setTextSize(15);info.setTextColor(text());info.setGravity(Gravity.RIGHT);info.setPadding(4,4,4,12);box.addView(info);
-        EditText range=new EditText(this);
-        range.setHint("مثال: 5-12");range.setTextSize(18);range.setSingleLine(true);range.setGravity(Gravity.RIGHT);
-        box.addView(range,new LinearLayout.LayoutParams(-1,dp(58)));
+        Uri pdfUri=null;
+        for(Uri u:selected)if(name(u).toLowerCase(Locale.ROOT).endsWith(".pdf")){pdfUri=u;break;}
+        if(pdfUri==null){pageSelectionReady=true;createOutput();return;}
+        final Uri sourceUri=pdfUri;
+        LinearLayout content=new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(14),dp(10),dp(14),dp(8));
+        TextView heading=sectionTitle("حدد الصفحات التي تريد استخراجها");
+        content.addView(heading);
+        TextView hint=new TextView(this);
+        hint.setText("اضغط على الصفحة لمعاينتها، وحدد مربع الاختيار لإضافتها إلى التحويل.");
+        hint.setTextColor(text());hint.setTextSize(13);hint.setGravity(Gravity.RIGHT);
+        hint.setPadding(0,dp(4),0,dp(10));content.addView(hint);
         CheckBox all=new CheckBox(this);
-        all.setText("تحويل جميع صفحات PDF");all.setTextSize(16);all.setGravity(Gravity.RIGHT);all.setChecked(true);box.addView(all);
-        all.setOnCheckedChangeListener((b,checked)->{range.setEnabled(!checked);if(checked)range.setText("");});
-        new AlertDialog.Builder(this).setView(box)
-            .setPositiveButton("بدء التحويل",(d,w)->{
-                if(all.isChecked()){selectedPdfStartPage=1;selectedPdfEndPage=-1;pageSelectionReady=true;createOutput();return;}
-                String s=range.getText().toString().trim().replace('–','-').replace('—','-').replace('−','-');
-                try{
-                    if(s.matches("\\d+")){int p=Integer.parseInt(s);if(p<1)throw new Exception();selectedPdfStartPage=p;selectedPdfEndPage=p;}
-                    else if(s.matches("\\d+\\s*-\\s*\\d+")){String[] a=s.split("-");int from=Integer.parseInt(a[0].trim()),to=Integer.parseInt(a[1].trim());if(from<1||to<from)throw new Exception();selectedPdfStartPage=from;selectedPdfEndPage=to;}
-                    else throw new Exception();
-                    pageSelectionReady=true;createOutput();
-                }catch(Exception ex){toast("أدخل رقم صفحة أو نطاقًا صحيحًا مثل 5-12.");}
-            }).setNegativeButton("إلغاء",null).show();
+        all.setText("تحديد جميع الصفحات");all.setTextSize(15);all.setChecked(true);
+        all.setGravity(Gravity.RIGHT);content.addView(all);
+        TextView countLabel=new TextView(this);
+        countLabel.setText("جاري قراءة صفحات الملف...");
+        countLabel.setTextColor(greenDark());countLabel.setTextSize(13);
+        countLabel.setGravity(Gravity.RIGHT);content.addView(countLabel);
+        ScrollView scroll=new ScrollView(this);
+        LinearLayout grid=new LinearLayout(this);grid.setOrientation(LinearLayout.VERTICAL);
+        grid.setPadding(0,dp(8),0,dp(8));scroll.addView(grid);
+        content.addView(scroll,new LinearLayout.LayoutParams(-1,dp(390)));
+        final HashMap<Integer,CheckBox> checks=new HashMap<>();
+        final int[] pageCount={0};
+        final boolean[] building={true};
+        try{
+            File tmp=copyTemp(sourceUri,"pdf");
+            PdfRenderer renderer=new PdfRenderer(ParcelFileDescriptor.open(tmp,ParcelFileDescriptor.MODE_READ_ONLY));
+            pageCount[0]=renderer.getPageCount();
+            LinearLayout row=null;
+            for(int i=0;i<pageCount[0];i++){
+                if(i%3==0){row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);row.setGravity(Gravity.TOP);grid.addView(row,new LinearLayout.LayoutParams(-1,dp(174)));}
+                final int pageNo=i+1;
+                LinearLayout tile=new LinearLayout(this);tile.setOrientation(LinearLayout.VERTICAL);
+                tile.setGravity(Gravity.CENTER);tile.setPadding(dp(4),dp(4),dp(4),dp(4));
+                ImageView preview=new ImageView(this);preview.setBackgroundColor(Color.WHITE);
+                preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                PdfRenderer.Page page=renderer.openPage(i);
+                int tw=150,th=Math.max(180,(int)(tw*(page.getHeight()/(float)Math.max(1,page.getWidth()))));
+                Bitmap thumb=Bitmap.createBitmap(tw,th,Bitmap.Config.ARGB_8888);
+                thumb.eraseColor(Color.WHITE);page.render(thumb,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);page.close();
+                preview.setImageBitmap(thumb);
+                tile.addView(preview,new LinearLayout.LayoutParams(dp(92),dp(126)));
+                CheckBox check=new CheckBox(this);check.setText("صفحة "+pageNo);check.setTextSize(12);
+                check.setButtonTintList(android.content.res.ColorStateList.valueOf(greenDark()));
+                check.setChecked(true);checks.put(pageNo,check);
+                tile.addView(check);
+                preview.setOnClickListener(v->{
+                    ImageView large=new ImageView(this);large.setImageBitmap(thumb);large.setAdjustViewBounds(true);
+                    new AlertDialog.Builder(this).setTitle("معاينة الصفحة "+pageNo).setView(large).setPositiveButton("إغلاق",null).show();
+                });
+                LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(0,dp(170),1);
+                tp.setMargins(dp(2),0,dp(2),0);row.addView(tile,tp);
+            }
+            renderer.close();tmp.delete();
+        }catch(Exception e){toast("تعذرت معاينة صفحات PDF: "+e.getMessage());}
+        countLabel.setText("عدد صفحات الملف: "+pageCount[0]);
+        all.setOnCheckedChangeListener((button,checked)->{
+            for(CheckBox c:checks.values())c.setChecked(checked);
+            countLabel.setText(checked?"سيتم تحويل جميع الصفحات":"حدد الصفحات المطلوبة");
+        });
+        for(CheckBox c:checks.values())c.setOnCheckedChangeListener((button,checked)->{
+            if(!checked&&all.isChecked())all.setOnCheckedChangeListener(null);
+            boolean every=true;for(CheckBox x:checks.values())if(!x.isChecked()){every=false;break;}
+            all.setOnCheckedChangeListener(null);all.setChecked(every);
+            all.setOnCheckedChangeListener((b,yes)->{for(CheckBox x:checks.values())x.setChecked(yes);});
+            int n=0;for(CheckBox x:checks.values())if(x.isChecked())n++;
+            countLabel.setText("الصفحات المحددة: "+n+" من "+pageCount[0]);
+        });
+        AlertDialog dialog=new AlertDialog.Builder(this).setView(content)
+            .setPositiveButton("استخراج الصفحات المحددة",(d,w)->{
+                selectedPdfPages.clear();
+                for(Map.Entry<Integer,CheckBox> e:checks.entrySet())if(e.getValue().isChecked())selectedPdfPages.add(e.getKey());
+                if(selectedPdfPages.isEmpty()){toast("حدد صفحة واحدة على الأقل.");return;}
+                selectedPdfStartPage=Collections.min(selectedPdfPages);
+                selectedPdfEndPage=Collections.max(selectedPdfPages);
+                if(selectedPdfPages.size()==pageCount[0])selectedPdfPages.clear();
+                pageSelectionReady=true;createOutput();
+            }).setNegativeButton("إلغاء",null).create();
+        dialog.show();
     }
 
     void saveResult(){
@@ -640,6 +699,7 @@ public class MainActivity extends AppCompatActivity {
         StringBuilder result=new StringBuilder();
         for(int i=from-1;i<to;i++){
             final int page=i+1;
+            if(!selectedPdfPages.isEmpty()&&!selectedPdfPages.contains(page))continue;
             runOnUiThread(()->status.setText("استخراج الصفحة "+page+" من "+to));
             PdfRenderer.Page p=r.openPage(i);
             double pageW=p.getWidth(), pageH=p.getHeight();
