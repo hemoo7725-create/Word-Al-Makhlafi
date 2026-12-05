@@ -613,12 +613,12 @@ public class MainActivity extends AppCompatActivity {
                 int useful=0;
                 for(int j=0;j<page.length();j++){
                     char c=page.charAt(j);
-                    if(Character.isLetterOrDigit(c)||(c>='\\u0600'&&c<='\\u06FF'))useful++;
+                    if(Character.isLetterOrDigit(c)||(c>=1536&&c<=1791))useful++;
                 }
                 if(useful>=20)meaningfulPages++;
             }
             if(meaningfulPages<Math.max(1,(int)Math.ceil(selectedPages*0.65)))return "";
-            String text=raw.replace('\\r','\\n').replace('\\u0000',' ');
+            String text=raw.replace('\r','\n').replace('\u0000',' ');
             text=text.replaceAll("(?m)[ \\t]+$","");
             text=text.replaceAll("\\n{3,}","\\n\\n");
             return text.trim();
